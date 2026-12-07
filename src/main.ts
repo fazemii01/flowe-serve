@@ -7,7 +7,7 @@ import { AppModule } from './app.module';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
-  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:3000')
+  const corsOrigins = (process.env.CORS_ORIGIN ?? 'http://localhost:8441')
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);
@@ -21,7 +21,7 @@ async function bootstrap() {
   });
   app.setGlobalPrefix('api');
 
-  await app.listen(process.env.PORT ?? 3001);
+  await app.listen(process.env.PORT ?? 8442);
 }
 
 void bootstrap();
