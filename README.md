@@ -23,7 +23,7 @@ NestJS 11 + PostgreSQL REST API powering the Flower Garden wedding invitation pl
 Create `.env` in `serve/`:
 ```env
 PORT=3001
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/flower_garden
+DATABASE_URL=
 AUTH_SECRET=replace-with-strong-random-secret
 CORS_ORIGIN=http://localhost:3000
 MIDTRANS_SERVER_KEY=
