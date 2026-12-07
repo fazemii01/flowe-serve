@@ -9,6 +9,7 @@ import { GuestbookModule } from './guestbook/guestbook.module';
 import { GuestsModule } from './guests/guests.module';
 import { InvitationsModule } from './invitations/invitations.module';
 import { MediaModule } from './media/media.module';
+import { MusicModule } from './music/music.module';
 import { PartnerModule } from './partner/partner.module';
 import { PublicModule } from './public/public.module';
 import { RsvpModule } from './rsvp/rsvp.module';
@@ -26,6 +27,7 @@ import { RsvpModule } from './rsvp/rsvp.module';
     MediaModule,
     BillingModule,
     PartnerModule,
+    MusicModule,
   ],
   controllers: [AppController],
   providers: [AppService],
