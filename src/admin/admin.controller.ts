@@ -50,6 +50,15 @@ export class AdminController {
     return { success: true };
   }
 
+  @Patch('users/:id/partner')
+  async updatePartner(
+    @Param('id') id: string,
+    @Body() body: { role?: unknown; creditDelta?: unknown },
+  ) {
+    const user = await this.adminService.updatePartnerSettings(id, body ?? {});
+    return { user };
+  }
+
   @Delete('users/:id')
   async deleteUser(@Param('id') id: string, @Req() req: AuthenticatedRequest) {
     await this.adminService.deleteUser(id, req.user!.id);
@@ -81,5 +90,35 @@ export class AdminController {
   async deleteInvitation(@Param('id') id: string) {
     await this.adminService.deleteInvitation(id);
     return { success: true };
+  }
+
+  @Get('orders')
+  async listOrders() {
+    const orders = await this.adminService.listOrders();
+    return { orders };
+  }
+
+  @Patch('orders/:id/mark-paid')
+  async markOrderPaid(@Param('id') id: string) {
+    const order = await this.adminService.markOrderPaid(id);
+    return { order };
+  }
+
+  @Patch('invitations/:id/plan')
+  async updateInvitationPlan(
+    @Param('id') id: string,
+    @Body()
+    body: {
+      plan_tier?: unknown;
+      status?: unknown;
+      extend_days?: unknown;
+      lifetime?: unknown;
+    },
+  ) {
+    const invitation = await this.adminService.updateInvitationPlan(
+      id,
+      body ?? {},
+    );
+    return { invitation };
   }
 }

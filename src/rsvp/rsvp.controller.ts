@@ -8,6 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard, type AuthenticatedRequest } from '../auth/auth.guard';
+import { RateLimitGuard } from '../common/rate-limit.guard';
 import {
   RsvpService,
   type CreateRsvpInput,
@@ -20,6 +21,7 @@ export class RsvpController {
   constructor(private readonly rsvpService: RsvpService) {}
 
   @Post()
+  @UseGuards(RateLimitGuard)
   async create(@Body() body: CreateRsvpInput) {
     return this.rsvpService.create(body);
   }

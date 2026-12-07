@@ -81,6 +81,39 @@ export interface InvitationFeaturesContent {
   guestBook?: boolean;
 }
 
+export type ShareMessagePreset = 'formal' | 'casual' | 'islami' | 'custom';
+
+export interface InvitationShareMessageContent {
+  preset?: ShareMessagePreset;
+  template?: string;
+}
+
+export interface InvitationSecurityContent {
+  deviceLockEnabled?: boolean;
+  requireGuestCode?: boolean;
+  lockNotice?: string;
+}
+
+export interface InvitationCheckinContent {
+  enabled?: boolean;
+  woPin?: string;
+}
+
+export type LiveStreamPlatform = 'youtube' | 'instagram' | 'zoom';
+
+export interface InvitationLiveStreamContent {
+  enabled?: boolean;
+  platform?: LiveStreamPlatform;
+  url?: string;
+  timeLabel?: string;
+  note?: string;
+}
+
+export interface InvitationBrandingContent {
+  hidePoweredBy?: boolean;
+  customFooterCredit?: string;
+}
+
 export interface InvitationContent {
   couple?: InvitationCoupleContent;
   events?: InvitationEventsContent;
@@ -89,6 +122,11 @@ export interface InvitationContent {
   gallery?: InvitationGalleryItem[];
   gifts?: InvitationGiftsContent;
   features?: InvitationFeaturesContent;
+  shareMessage?: InvitationShareMessageContent;
+  security?: InvitationSecurityContent;
+  checkin?: InvitationCheckinContent;
+  liveStream?: InvitationLiveStreamContent;
+  branding?: InvitationBrandingContent;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -276,6 +314,79 @@ export function sanitizeInvitationContent(raw: unknown): InvitationContent {
     };
     if (Object.values(features).some((v) => v !== undefined)) {
       result.features = features;
+    }
+  }
+
+  if (isRecord(raw.shareMessage)) {
+    const rawPreset =
+      typeof raw.shareMessage.preset === 'string'
+        ? raw.shareMessage.preset.trim()
+        : '';
+    const preset: ShareMessagePreset | undefined =
+      rawPreset === 'formal' ||
+      rawPreset === 'casual' ||
+      rawPreset === 'islami' ||
+      rawPreset === 'custom'
+        ? rawPreset
+        : undefined;
+    const template = cleanText(raw.shareMessage.template, 1500);
+    if (preset !== undefined || template !== undefined) {
+      result.shareMessage = { preset, template };
+    }
+  }
+
+  if (isRecord(raw.security)) {
+    const security: InvitationSecurityContent = {
+      deviceLockEnabled: cleanBool(raw.security.deviceLockEnabled),
+      requireGuestCode: cleanBool(raw.security.requireGuestCode),
+      lockNotice: cleanText(raw.security.lockNotice, 400),
+    };
+    if (Object.values(security).some((v) => v !== undefined)) {
+      result.security = security;
+    }
+  }
+
+  if (isRecord(raw.checkin)) {
+    const rawPin = cleanText(raw.checkin.woPin, 12);
+    const checkin: InvitationCheckinContent = {
+      enabled: cleanBool(raw.checkin.enabled),
+      woPin: rawPin ? rawPin.replace(/\s+/g, '') : undefined,
+    };
+    if (Object.values(checkin).some((v) => v !== undefined)) {
+      result.checkin = checkin;
+    }
+  }
+
+  if (isRecord(raw.liveStream)) {
+    const rawPlatform =
+      typeof raw.liveStream.platform === 'string'
+        ? raw.liveStream.platform.trim()
+        : '';
+    const platform: LiveStreamPlatform | undefined =
+      rawPlatform === 'youtube' ||
+      rawPlatform === 'instagram' ||
+      rawPlatform === 'zoom'
+        ? rawPlatform
+        : undefined;
+    const liveStream: InvitationLiveStreamContent = {
+      enabled: cleanBool(raw.liveStream.enabled),
+      platform,
+      url: cleanUrl(raw.liveStream.url),
+      timeLabel: cleanText(raw.liveStream.timeLabel, 120),
+      note: cleanText(raw.liveStream.note, 300),
+    };
+    if (Object.values(liveStream).some((v) => v !== undefined)) {
+      result.liveStream = liveStream;
+    }
+  }
+
+  if (isRecord(raw.branding)) {
+    const branding: InvitationBrandingContent = {
+      hidePoweredBy: cleanBool(raw.branding.hidePoweredBy),
+      customFooterCredit: cleanText(raw.branding.customFooterCredit, 140),
+    };
+    if (Object.values(branding).some((v) => v !== undefined)) {
+      result.branding = branding;
     }
   }
 

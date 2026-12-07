@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuthService, type UserRole } from '../auth/auth.service';
+import { BillingService, type PlanTier } from '../billing/billing.service';
 import { DatabaseService } from '../database/database.service';
 
 export const ALLOWED_TEMPLATE_IDS = [
@@ -25,6 +26,7 @@ export interface AdminUserRow {
   email: string;
   full_name: string | null;
   role: UserRole;
+  partner_credits: number;
   created_at: string;
   invitation_count: number;
 }
@@ -52,6 +54,8 @@ export interface AdminInvitationRow {
   footer_text: string;
   guest_count: number;
   rsvp_count: number;
+  plan_tier: PlanTier;
+  expires_at: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +104,7 @@ export class AdminService {
   constructor(
     private readonly db: DatabaseService,
     private readonly authService: AuthService,
+    private readonly billingService: BillingService,
   ) {}
 
   private ensureDb(): void {
@@ -120,6 +125,9 @@ export class AdminService {
       total_guests: string;
       total_rsvps: string;
       total_messages: string;
+      total_orders: string;
+      paid_orders: string;
+      total_revenue_idr: string;
     }>(`
       SELECT
         (SELECT count(*) FROM users) AS total_users,
@@ -128,7 +136,10 @@ export class AdminService {
         (SELECT count(*) FROM invitations WHERE status = 'published') AS published_invitations,
         (SELECT count(*) FROM guests) AS total_guests,
         (SELECT count(*) FROM rsvps) AS total_rsvps,
-        (SELECT count(*) FROM guest_messages) AS total_messages
+        (SELECT count(*) FROM guest_messages) AS total_messages,
+        (SELECT count(*) FROM orders) AS total_orders,
+        (SELECT count(*) FROM orders WHERE status = 'paid') AS paid_orders,
+        (SELECT COALESCE(SUM(amount_idr) FILTER (WHERE status = 'paid'), 0) FROM orders) AS total_revenue_idr
     `);
 
     const stats = rows[0];
@@ -140,6 +151,9 @@ export class AdminService {
       totalGuests: Number(stats?.total_guests ?? 0),
       totalRsvps: Number(stats?.total_rsvps ?? 0),
       totalMessages: Number(stats?.total_messages ?? 0),
+      totalOrders: Number(stats?.total_orders ?? 0),
+      paidOrders: Number(stats?.paid_orders ?? 0),
+      totalRevenueIdr: Number(stats?.total_revenue_idr ?? 0),
     };
   }
 
@@ -151,6 +165,7 @@ export class AdminService {
         u.email,
         u.full_name,
         u.role,
+        u.partner_credits,
         u.created_at,
         count(i.id)::int AS invitation_count
       FROM users u
@@ -168,7 +183,12 @@ export class AdminService {
     const email = asText(input.email).toLowerCase();
     const password = typeof input.password === 'string' ? input.password : '';
     const fullName = asText(input.full_name) || null;
-    const role: UserRole = input.role === 'admin' ? 'admin' : 'user';
+    const role: UserRole =
+      input.role === 'admin'
+        ? 'admin'
+        : input.role === 'partner'
+          ? 'partner'
+          : 'user';
 
     if (!email || !email.includes('@')) {
       throw new BadRequestException('Email tidak valid.');
@@ -185,7 +205,7 @@ export class AdminService {
       >(
         `INSERT INTO users (email, password_hash, full_name, role)
          VALUES ($1, $2, $3, $4)
-         RETURNING id, email, full_name, role, created_at`,
+         RETURNING id, email, full_name, role, partner_credits, created_at`,
         [email, passwordHash, fullName, role],
       );
       return rows[0];
@@ -253,6 +273,8 @@ export class AdminService {
         i.footer_text,
         (SELECT count(*)::int FROM guests g WHERE g.invitation_id = i.id) AS guest_count,
         (SELECT count(*)::int FROM rsvps r WHERE r.invitation_id = i.id) AS rsvp_count,
+        i.plan_tier,
+        i.expires_at,
         i.created_at,
         i.updated_at
       FROM invitations i
@@ -478,5 +500,125 @@ export class AdminService {
     if (result.rowCount === 0) {
       throw new NotFoundException('Undangan tidak ditemukan.');
     }
+  }
+
+  async listOrders() {
+    return this.billingService.listOrders('', 'admin');
+  }
+
+  async markOrderPaid(orderId: string) {
+    return this.billingService.settleOrderById(orderId, 'admin');
+  }
+
+  async updateInvitationPlan(
+    invitationId: string,
+    input: {
+      plan_tier?: unknown;
+      status?: unknown;
+      extend_days?: unknown;
+      lifetime?: unknown;
+    },
+  ): Promise<AdminInvitationRow> {
+    this.ensureDb();
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        invitationId.trim(),
+      )
+    ) {
+      throw new BadRequestException('ID undangan tidak valid.');
+    }
+
+    const planRaw =
+      typeof input?.plan_tier === 'string' ? input.plan_tier.trim() : undefined;
+    if (
+      planRaw !== undefined &&
+      planRaw !== 'trial' &&
+      planRaw !== 'silver' &&
+      planRaw !== 'gold' &&
+      planRaw !== 'platinum'
+    ) {
+      throw new BadRequestException(
+        'Paket harus trial, silver, gold, atau platinum.',
+      );
+    }
+
+    const statusRaw =
+      typeof input?.status === 'string' ? input.status.trim() : undefined;
+    if (
+      statusRaw !== undefined &&
+      !ALLOWED_INVITATION_STATUSES.includes(
+        statusRaw as (typeof ALLOWED_INVITATION_STATUSES)[number],
+      )
+    ) {
+      throw new BadRequestException('Status undangan tidak valid.');
+    }
+
+    const lifetime = input?.lifetime === true;
+    const extendDaysNum = Number(input?.extend_days);
+    const extendDays =
+      !lifetime && Number.isFinite(extendDaysNum) && extendDaysNum > 0
+        ? Math.min(3650, Math.round(extendDaysNum))
+        : null;
+
+    const { rows } = await this.db.query<{ id: string }>(
+      `UPDATE invitations
+       SET plan_tier = COALESCE($1::text, plan_tier),
+           status = COALESCE($2::text, status),
+           expires_at = CASE
+             WHEN $3::boolean THEN NULL
+             WHEN $4::integer IS NOT NULL THEN
+               GREATEST(COALESCE(expires_at, now()), now()) + ($4::integer * interval '1 day')
+             ELSE expires_at
+           END,
+           updated_at = now()
+       WHERE id = $5::uuid
+       RETURNING id`,
+      [planRaw ?? null, statusRaw ?? null, lifetime, extendDays, invitationId],
+    );
+
+    if (rows.length === 0) {
+      throw new NotFoundException('Undangan tidak ditemukan.');
+    }
+
+    const all = await this.listInvitations();
+    const updated = all.find((row) => row.id === invitationId);
+    if (!updated) {
+      throw new NotFoundException('Undangan tidak ditemukan.');
+    }
+    return updated;
+  }
+
+  async updatePartnerSettings(
+    userId: string,
+    input: { role?: unknown; creditDelta?: unknown },
+  ): Promise<Omit<AdminUserRow, 'invitation_count'>> {
+    this.ensureDb();
+
+    const nextRole =
+      input.role === 'partner' || input.role === 'user' ? input.role : null;
+    const rawDelta =
+      input.creditDelta !== undefined && input.creditDelta !== null
+        ? Number(input.creditDelta)
+        : 0;
+    const creditDelta = Number.isFinite(rawDelta) ? Math.round(rawDelta) : 0;
+
+    const { rows } = await this.db.query<
+      Omit<AdminUserRow, 'invitation_count'>
+    >(
+      `UPDATE users
+       SET role = COALESCE($1::text, role),
+           partner_credits = GREATEST(0, partner_credits + $2::integer)
+       WHERE id = $3::uuid AND role <> 'admin'
+       RETURNING id, email, full_name, role, partner_credits, created_at`,
+      [nextRole, creditDelta, userId],
+    );
+
+    if (rows.length === 0) {
+      throw new NotFoundException(
+        'User tidak ditemukan atau merupakan akun admin.',
+      );
+    }
+
+    return rows[0];
   }
 }

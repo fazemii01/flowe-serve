@@ -9,18 +9,24 @@ import {
 import type { CookieOptions, Request } from 'express';
 import { DatabaseService } from '../database/database.service';
 
-export type UserRole = 'admin' | 'user';
+export type UserRole = 'admin' | 'user' | 'partner';
 
 export interface SessionUser {
   id: string;
   email: string;
   role: UserRole;
   fullName: string | null;
+  partnerCredits?: number;
 }
 
 export interface VerifiedSession {
   user: SessionUser;
   persistent: boolean;
+}
+
+export interface QrTicketPayload {
+  invitationId: string;
+  guestCode: string;
 }
 
 interface SessionPayload {
@@ -38,6 +44,13 @@ interface UserRow {
   password_hash: string;
   role: UserRole;
   full_name: string | null;
+  partner_credits: number;
+}
+
+function normalizeUserRole(raw: unknown): UserRole {
+  if (raw === 'admin') return 'admin';
+  if (raw === 'partner') return 'partner';
+  return 'user';
 }
 
 export const SESSION_COOKIE_NAME = 'fg_session';
@@ -170,7 +183,7 @@ export class AuthService {
         user: {
           id: parsed.id,
           email: parsed.email,
-          role: parsed.role === 'admin' ? 'admin' : 'user',
+          role: normalizeUserRole(parsed.role),
           fullName: parsed.fullName ?? null,
         },
         persistent: parsed.persistent !== false,
@@ -185,6 +198,49 @@ export class AuthService {
    */
   verifySessionToken(token: string): SessionUser | null {
     return this.verifySessionTokenWithMeta(token)?.user ?? null;
+  }
+
+  /**
+   * Signs an unforgeable reception QR ticket token scoped to one invitation and guest code.
+   */
+  createQrTicketToken(invitationId: string, guestCode: string): string {
+    const encoded = Buffer.from(
+      JSON.stringify({ i: invitationId, c: guestCode }),
+      'utf8',
+    ).toString('base64url');
+    const sig = this.signPayload(`qr:${encoded}`);
+    return `fgqr1.${encoded}.${sig}`;
+  }
+
+  /**
+   * Verifies a signed reception QR ticket token using timing-safe signature comparison.
+   */
+  verifyQrTicketToken(token: string): QrTicketPayload | null {
+    const parts = token.trim().split('.');
+    if (parts.length !== 3 || parts[0] !== 'fgqr1') return null;
+
+    const [, encoded, providedSig] = parts;
+    if (!encoded || !providedSig) return null;
+
+    const expectedSig = this.signPayload(`qr:${encoded}`);
+    const a = Buffer.from(providedSig, 'utf8');
+    const b = Buffer.from(expectedSig, 'utf8');
+    if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+
+    try {
+      const parsed = JSON.parse(
+        Buffer.from(encoded, 'base64url').toString('utf8'),
+      ) as { i?: unknown; c?: unknown };
+      if (typeof parsed.i !== 'string' || typeof parsed.c !== 'string') {
+        return null;
+      }
+      const invitationId = parsed.i.trim();
+      const guestCode = parsed.c.trim();
+      if (!invitationId || !guestCode) return null;
+      return { invitationId, guestCode };
+    } catch {
+      return null;
+    }
   }
 
   private resolveSameSitePolicy(): 'lax' | 'strict' | 'none' {
@@ -239,7 +295,7 @@ export class AuthService {
     }
 
     const { rows } = await this.db.query<UserRow>(
-      'SELECT id, email, password_hash, role, full_name FROM users WHERE lower(email) = lower($1) LIMIT 1',
+      'SELECT id, email, password_hash, role, full_name, partner_credits FROM users WHERE lower(email) = lower($1) LIMIT 1',
       [email],
     );
 
@@ -253,8 +309,9 @@ export class AuthService {
     return {
       id: user.id,
       email: user.email,
-      role: user.role === 'admin' ? 'admin' : 'user',
+      role: normalizeUserRole(user.role),
       fullName: user.full_name ?? null,
+      partnerCredits: Number(user.partner_credits ?? 0),
     };
   }
 
@@ -263,7 +320,7 @@ export class AuthService {
       return null;
     }
     const { rows } = await this.db.query<Omit<UserRow, 'password_hash'>>(
-      'SELECT id, email, role, full_name FROM users WHERE id = $1 LIMIT 1',
+      'SELECT id, email, role, full_name, partner_credits FROM users WHERE id = $1 LIMIT 1',
       [userId],
     );
     const user = rows[0];
@@ -271,8 +328,9 @@ export class AuthService {
     return {
       id: user.id,
       email: user.email,
-      role: user.role === 'admin' ? 'admin' : 'user',
+      role: normalizeUserRole(user.role),
       fullName: user.full_name ?? null,
+      partnerCredits: Number(user.partner_credits ?? 0),
     };
   }
 
@@ -330,9 +388,10 @@ export class AuthService {
     const draftSlug = `undangan-${crypto.randomBytes(3).toString('hex')}`;
     await this.db.query(
       `INSERT INTO invitations (
-         user_id, slug, title, template_id, theme_preset, status, groom_name, bride_name
+         user_id, slug, title, template_id, theme_preset, status,
+         plan_tier, expires_at, groom_name, bride_name
        )
-       VALUES ($1, $2, $3, $4, $5, 'draft', 'Nama Pria', 'Nama Wanita')`,
+       VALUES ($1, $2, $3, $4, $5, 'draft', 'trial', now() + interval '7 days', 'Nama Pria', 'Nama Wanita')`,
       [
         createdUser.id,
         draftSlug,

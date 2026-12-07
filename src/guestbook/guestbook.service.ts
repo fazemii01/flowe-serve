@@ -20,6 +20,7 @@ export interface CreateGuestMessageInput {
   invitation_id?: unknown;
   name?: unknown;
   message?: unknown;
+  website?: unknown;
 }
 
 @Injectable()
@@ -140,6 +141,17 @@ export class GuestbookService {
 
     if (!invitationId || !name || !message) {
       throw new BadRequestException('Nama dan ucapan wajib diisi.');
+    }
+
+    if (typeof input?.website === 'string' && input.website.trim().length > 0) {
+      return {
+        id: 'ignored',
+        invitation_id: invitationId,
+        name,
+        message,
+        is_visible: true,
+        created_at: new Date().toISOString(),
+      };
     }
 
     if (!this.db.isConfigured()) {

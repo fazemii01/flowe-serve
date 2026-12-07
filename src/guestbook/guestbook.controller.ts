@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { AuthGuard, type AuthenticatedRequest } from '../auth/auth.guard';
+import { RateLimitGuard } from '../common/rate-limit.guard';
 import {
   GuestbookService,
   type CreateGuestMessageInput,
@@ -29,6 +30,7 @@ export class GuestbookController {
   }
 
   @Post()
+  @UseGuards(RateLimitGuard)
   @HttpCode(HttpStatus.CREATED)
   async create(@Body() body: CreateGuestMessageInput) {
     const message = await this.guestbookService.create(body);

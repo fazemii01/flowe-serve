@@ -1,9 +1,11 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
   Param,
+  Patch,
   Post,
   Query,
   Req,
@@ -18,6 +20,28 @@ interface CreateGuestsBody {
   guest_name?: unknown;
   whatsapp?: unknown;
   category?: unknown;
+}
+
+interface UpdateInviteStatusBody {
+  invited?: unknown;
+  channel?: unknown;
+}
+
+interface UpdateLockOverrideBody {
+  override?: unknown;
+}
+
+interface UpdateTableBody {
+  tableLabel?: unknown;
+}
+
+interface UpdateCheckinBody {
+  checkedIn?: unknown;
+  paxCount?: unknown;
+}
+
+interface UpdateMaxPaxBody {
+  maxPax?: unknown;
 }
 
 @Controller('guests')
@@ -36,6 +60,18 @@ export class GuestsController {
       invitationId,
     );
     return { guests };
+  }
+
+  @Get('analytics')
+  async analytics(
+    @Req() req: AuthenticatedRequest,
+    @Query('invitationId') invitationId = '',
+  ) {
+    return this.guestsService.getAnalytics(
+      req.user!.id,
+      req.user!.role,
+      invitationId,
+    );
   }
 
   @Post()
@@ -63,6 +99,99 @@ export class GuestsController {
       guests,
     );
     return { inserted };
+  }
+
+  @Patch(':id/invite-status')
+  async updateInviteStatus(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateInviteStatusBody,
+  ) {
+    if (typeof body?.invited !== 'boolean') {
+      throw new BadRequestException('Status invited wajib berupa boolean.');
+    }
+    const guest = await this.guestsService.updateInviteStatus(
+      req.user!.id,
+      req.user!.role,
+      id,
+      body.invited,
+      body.channel,
+    );
+    return { guest };
+  }
+
+  @Patch(':id/reset-lock')
+  async resetLock(@Req() req: AuthenticatedRequest, @Param('id') id: string) {
+    const guest = await this.guestsService.resetDeviceLock(
+      req.user!.id,
+      req.user!.role,
+      id,
+    );
+    return { guest };
+  }
+
+  @Patch(':id/lock-override')
+  async updateLockOverride(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateLockOverrideBody,
+  ) {
+    const guest = await this.guestsService.updateDeviceLockOverride(
+      req.user!.id,
+      req.user!.role,
+      id,
+      body?.override,
+    );
+    return { guest };
+  }
+
+  @Patch(':id/table')
+  async updateTable(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateTableBody,
+  ) {
+    const guest = await this.guestsService.updateTableLabel(
+      req.user!.id,
+      req.user!.role,
+      id,
+      body?.tableLabel,
+    );
+    return { guest };
+  }
+
+  @Patch(':id/checkin')
+  async updateCheckin(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateCheckinBody,
+  ) {
+    if (typeof body?.checkedIn !== 'boolean') {
+      throw new BadRequestException('Status checkedIn wajib berupa boolean.');
+    }
+    const guest = await this.guestsService.updateCheckinManual(
+      req.user!.id,
+      req.user!.role,
+      id,
+      body.checkedIn,
+      body.paxCount,
+    );
+    return { guest };
+  }
+
+  @Patch(':id/max-pax')
+  async updateMaxPax(
+    @Req() req: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body() body: UpdateMaxPaxBody,
+  ) {
+    const guest = await this.guestsService.updateMaxPax(
+      req.user!.id,
+      req.user!.role,
+      id,
+      body?.maxPax,
+    );
+    return { guest };
   }
 
   @Delete(':id')

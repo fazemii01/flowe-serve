@@ -32,6 +32,8 @@ export interface InvitationRow {
   hashtag: string;
   footer_text: string;
   content: InvitationContent;
+  plan_tier: 'trial' | 'silver' | 'gold' | 'platinum';
+  expires_at: string | null;
 }
 
 export interface UpdateInvitationInput {
@@ -71,7 +73,8 @@ export class InvitationsService {
     const { rows } = await this.db.query<InvitationRow>(
       `SELECT id, user_id, slug, title, template_id, theme_preset, status,
               groom_name, groom_full_name, bride_name, bride_full_name,
-              event_date, event_time, location, maps_url, music_url, hashtag, footer_text, content
+              event_date, event_time, location, maps_url, music_url, hashtag, footer_text, content,
+              plan_tier, expires_at
        FROM invitations
        WHERE user_id = $1
        ORDER BY created_at ASC`,
@@ -104,7 +107,8 @@ export class InvitationsService {
     const { rows: existingRows } = await this.db.query<InvitationRow>(
       `SELECT id, user_id, slug, title, template_id, theme_preset, status,
               groom_name, groom_full_name, bride_name, bride_full_name,
-              event_date, event_time, location, maps_url, music_url, hashtag, footer_text, content
+              event_date, event_time, location, maps_url, music_url, hashtag, footer_text, content,
+              plan_tier, expires_at
        FROM invitations ${whereClause} LIMIT 1`,
       lookupParams,
     );
@@ -134,6 +138,22 @@ export class InvitationsService {
       );
     }
 
+    if (role !== 'admin' && nextStatus === 'published') {
+      if (current.plan_tier === 'trial') {
+        throw new BadRequestException(
+          'Paket Trial hanya untuk pratinjau draft. Pilih dan aktifkan paket untuk mempublikasikan undangan.',
+        );
+      }
+      if (
+        current.expires_at &&
+        new Date(current.expires_at).getTime() < Date.now()
+      ) {
+        throw new BadRequestException(
+          'Masa aktif paket undangan telah berakhir. Perpanjang paket untuk mempublikasikan kembali.',
+        );
+      }
+    }
+
     const nextTheme =
       input.theme_preset !== undefined
         ? asText(input.theme_preset).trim() || current.theme_preset
@@ -143,6 +163,16 @@ export class InvitationsService {
       input.content !== undefined
         ? sanitizeInvitationContent(input.content)
         : (current.content ?? {});
+
+    if (
+      role !== 'admin' &&
+      nextContent.branding?.hidePoweredBy &&
+      current.plan_tier !== 'platinum'
+    ) {
+      throw new BadRequestException(
+        'Fitur White-Label hanya tersedia pada paket Platinum.',
+      );
+    }
 
     const { rows: updatedRows } = await this.db.query<InvitationRow>(
       `UPDATE invitations
@@ -165,7 +195,8 @@ export class InvitationsService {
        WHERE id = $16
        RETURNING id, user_id, slug, title, template_id, theme_preset, status,
                  groom_name, groom_full_name, bride_name, bride_full_name,
-                 event_date, event_time, location, maps_url, music_url, hashtag, footer_text, content`,
+                 event_date, event_time, location, maps_url, music_url, hashtag, footer_text, content,
+                 plan_tier, expires_at`,
       [
         nextTemplate,
         nextTheme,

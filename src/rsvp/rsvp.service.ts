@@ -14,6 +14,9 @@ export interface CreateRsvpInput {
   guests?: unknown;
   message?: unknown;
   invitation_id?: unknown;
+  guest_code?: unknown;
+  guestCode?: unknown;
+  website?: unknown;
 }
 
 export interface DbRsvpRow {
@@ -72,6 +75,10 @@ export class RsvpService {
   async create(
     input: CreateRsvpInput,
   ): Promise<{ success: boolean; total?: number }> {
+    if (typeof input?.website === 'string' && input.website.trim().length > 0) {
+      return { success: true };
+    }
+
     const name = typeof input?.name === 'string' ? input.name.trim() : '';
     if (!name) {
       throw new BadRequestException('Nama wajib diisi');
@@ -99,8 +106,30 @@ export class RsvpService {
     );
     const message =
       typeof input?.message === 'string' ? input.message.trim() : '';
+    const guestCode =
+      typeof input?.guestCode === 'string'
+        ? input.guestCode.trim()
+        : typeof input?.guest_code === 'string'
+          ? input.guest_code.trim()
+          : '';
 
     if (invitationId && this.db.isConfigured()) {
+      if (guestCode) {
+        const guestRes = await this.db.query<{ max_pax: number | null }>(
+          `SELECT max_pax
+           FROM guests
+           WHERE invitation_id = $1::uuid AND guest_code = $2
+           LIMIT 1`,
+          [invitationId, guestCode],
+        );
+        const maxPax = guestRes.rows[0]?.max_pax;
+        if (typeof maxPax === 'number' && parsedGuests > maxPax) {
+          throw new BadRequestException(
+            `Kuota maksimal untuk undangan Anda adalah ${maxPax} tamu.`,
+          );
+        }
+      }
+
       await this.db.query(
         `INSERT INTO rsvps (invitation_id, name, attendance, guests, message)
          VALUES ($1, $2, $3, $4, $5)`,
