@@ -23,6 +23,17 @@ const ALLOWED_AUDIO_EXTS = new Map<string, string>([
   ['.wav', 'audio/wav'],
 ]);
 
+const BUILTIN_MUSIC_TRACKS: MusicTrackDto[] = [
+  {
+    filename: 'preset-made-for-me-jvke-zvc',
+    title: 'Made For Me - JVKE & ZVC',
+    sizeBytes: 0,
+    mimeType: 'video/youtube',
+    url: 'https://www.youtube.com/watch?v=OVlxbGND20A',
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  },
+];
+
 function formatTrackTitle(filename: string): string {
   const stem = path.basename(filename, path.extname(filename));
   const cleaned = stem.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
@@ -82,7 +93,7 @@ export class MusicService implements OnModuleInit {
       (a, b) =>
         new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(),
     );
-    return tracks;
+    return [...tracks, ...BUILTIN_MUSIC_TRACKS];
   }
 
   saveUploadedFile(
@@ -158,6 +169,9 @@ export class MusicService implements OnModuleInit {
   }
 
   deleteTrack(filenameRaw: string): void {
+    if (filenameRaw.startsWith('preset-')) {
+      throw new BadRequestException('Lagu bawaan tidak dapat dihapus.');
+    }
     const { filePath } = this.resolveSafeFilePath(filenameRaw);
     fs.unlinkSync(filePath);
   }
